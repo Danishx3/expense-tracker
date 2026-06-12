@@ -4,6 +4,7 @@ import '../models/transaction.dart';
 import '../models/trip.dart';
 import '../models/trip_member.dart';
 import '../models/trip_expense.dart';
+import '../models/debt.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -23,7 +24,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 5,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -46,15 +47,27 @@ CREATE TABLE transactions (
 ''');
 
     await _createTripTables(db, idType, textType, realType, intType);
+    await _createDebtTable(db, idType, textType, realType, intType);
   }
 
   Future _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    const idType = 'TEXT PRIMARY KEY';
+    const textType = 'TEXT NOT NULL';
+    const textTypeNull = 'TEXT';
+    const realType = 'REAL NOT NULL';
+    const intType = 'INTEGER NOT NULL';
+
     if (oldVersion < 2) {
-      const idType = 'TEXT PRIMARY KEY';
-      const textType = 'TEXT NOT NULL';
-      const realType = 'REAL NOT NULL';
-      const intType = 'INTEGER NOT NULL';
       await _createTripTables(db, idType, textType, realType, intType);
+    }
+    if (oldVersion < 3) {
+      await _createDebtTable(db, idType, textTypeNull, realType, intType);
+    }
+    if (oldVersion < 4) {
+      await db.execute('ALTER TABLE debts ADD COLUMN amountPaid $realType DEFAULT 0.0');
+    }
+    if (oldVersion < 5) {
+      await db.execute('ALTER TABLE debts ADD COLUMN paymentHistory TEXT DEFAULT "[]"');
     }
   }
 
@@ -84,6 +97,22 @@ CREATE TABLE trip_expenses (
   amount $realType,
   description $textType,
   date $textType
+  )
+''');
+  }
+
+  Future _createDebtTable(Database db, String idType, String textTypeNull, String realType, String intType) async {
+    await db.execute('''
+CREATE TABLE debts (
+  id $idType,
+  personName TEXT NOT NULL,
+  description $textTypeNull,
+  amount $realType,
+  amountPaid $realType DEFAULT 0.0,
+  isOwedToMe $intType,
+  date TEXT NOT NULL,
+  isSettled $intType,
+  paymentHistory TEXT DEFAULT "[]"
   )
 ''');
   }
@@ -153,6 +182,26 @@ CREATE TABLE trip_expenses (
     return maps.map((map) => TripModel.fromMap(map)).toList();
   }
 
+  Future<void> updateTrip(TripModel trip) async {
+    final db = await instance.database;
+    await db.update(
+      'trips',
+      trip.toMap(),
+      where: 'id = ?',
+      whereArgs: [trip.id],
+    );
+  }
+
+  Future<void> deleteTrip(String tripId) async {
+    final db = await instance.database;
+    // Delete associated expenses
+    await db.delete('trip_expenses', where: 'tripId = ?', whereArgs: [tripId]);
+    // Delete associated members
+    await db.delete('trip_members', where: 'tripId = ?', whereArgs: [tripId]);
+    // Delete trip
+    await db.delete('trips', where: 'id = ?', whereArgs: [tripId]);
+  }
+
   // --- Trip Members ---
   Future<void> insertTripMember(TripMemberModel member) async {
     final db = await instance.database;
@@ -180,6 +229,24 @@ CREATE TABLE trip_expenses (
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  Future<void> updateTripMemberName(String id, String newName) async {
+    final db = await instance.database;
+    await db.update(
+      'trip_members',
+      {'name': newName},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> deleteTripMember(String memberId) async {
+    final db = await instance.database;
+    // Delete associated expenses
+    await db.delete('trip_expenses', where: 'memberId = ?', whereArgs: [memberId]);
+    // Delete member
+    await db.delete('trip_members', where: 'id = ?', whereArgs: [memberId]);
   }
 
   // --- Trip Expenses ---
@@ -219,4 +286,43 @@ CREATE TABLE trip_expenses (
       whereArgs: [id],
     );
   }
+
+  // --- Debts ---
+  Future<void> insertDebt(DebtModel debt) async {
+    final db = await instance.database;
+    final id = debt.id ?? DateTime.now().millisecondsSinceEpoch.toString();
+    final debtToInsert = debt.copyWith(id: id);
+    
+    await db.insert(
+      'debts',
+      debtToInsert.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<DebtModel>> getDebts() async {
+    final db = await instance.database;
+    final maps = await db.query('debts', orderBy: 'date DESC');
+    return maps.map((map) => DebtModel.fromMap(map)).toList();
+  }
+
+  Future<void> updateDebt(DebtModel debt) async {
+    final db = await instance.database;
+    await db.update(
+      'debts',
+      debt.toMap(),
+      where: 'id = ?',
+      whereArgs: [debt.id],
+    );
+  }
+
+  Future<void> deleteDebt(String id) async {
+    final db = await instance.database;
+    await db.delete(
+      'debts',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
 }
+

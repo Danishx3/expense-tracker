@@ -26,6 +26,16 @@ class TripProvider with ChangeNotifier {
     await loadTrips();
   }
 
+  Future<void> updateTrip(TripModel trip) async {
+    await DatabaseHelper.instance.updateTrip(trip);
+    await loadTrips();
+  }
+
+  Future<void> deleteTrip(String tripId) async {
+    await DatabaseHelper.instance.deleteTrip(tripId);
+    await loadTrips();
+  }
+
   Future<void> loadTripDetails(String tripId) async {
     _currentTripMembers = await DatabaseHelper.instance.getTripMembers(tripId);
     _currentTripExpenses = await DatabaseHelper.instance.getTripExpenses(tripId);
@@ -35,6 +45,16 @@ class TripProvider with ChangeNotifier {
   Future<void> addTripMember(String tripId, String name) async {
     final newMember = TripMemberModel(tripId: tripId, name: name);
     await DatabaseHelper.instance.insertTripMember(newMember);
+    await loadTripDetails(tripId);
+  }
+
+  Future<void> updateTripMemberName(String memberId, String newName, String tripId) async {
+    await DatabaseHelper.instance.updateTripMemberName(memberId, newName);
+    await loadTripDetails(tripId);
+  }
+
+  Future<void> deleteTripMember(String memberId, String tripId) async {
+    await DatabaseHelper.instance.deleteTripMember(memberId);
     await loadTripDetails(tripId);
   }
 
